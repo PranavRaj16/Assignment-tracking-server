@@ -5,7 +5,6 @@ import auth from "../middleware/auth.js";
 
 const router = express.Router();
 
-// POST /api/submissions - Submit answer (Student only)
 router.post("/", auth, async (req, res) => {
   try {
     if (req.user.role !== "student") {
@@ -14,7 +13,6 @@ router.post("/", auth, async (req, res) => {
 
     const { assignmentId, answer } = req.body;
 
-    // Check if assignment exists and is published
     const assignment = await Assignment.findOne({
       _id: assignmentId,
       status: "Published",
@@ -26,7 +24,6 @@ router.post("/", auth, async (req, res) => {
         .json({ message: "Assignment not found or not published" });
     }
 
-    // Check if student already submitted
     const existingSubmission = await Submission.findOne({
       assignmentId,
       studentId: req.user.id,
@@ -38,7 +35,6 @@ router.post("/", auth, async (req, res) => {
         .json({ message: "You have already submitted for this assignment" });
     }
 
-    // Create submission
     const submission = new Submission({
       assignmentId,
       studentId: req.user.id,
@@ -55,7 +51,6 @@ router.post("/", auth, async (req, res) => {
   }
 });
 
-// GET /api/submissions - Get submissions (role-based)
 router.get("/", auth, async (req, res) => {
   try {
     let filter = {};
@@ -63,7 +58,6 @@ router.get("/", auth, async (req, res) => {
     if (req.user.role === "student") {
       filter.studentId = req.user.id;
     } else if (req.user.role === "teacher") {
-      // Teachers can see submissions for their assignments
       const teacherAssignments = await Assignment.find({
         createdBy: req.user.id,
       });
@@ -77,6 +71,38 @@ router.get("/", auth, async (req, res) => {
       .sort({ createdAt: -1 });
 
     res.json(submissions);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+router.patch("/:id", auth, async (req, res) => {
+  try {
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    const { reviewed } = req.body;
+
+    const submission = await Submission.findById(req.params.id);
+
+    if (!submission) {
+      return res.status(404).json({ message: "Submission not found" });
+    }
+
+    const assignment = await Assignment.findById(submission.assignmentId);
+
+    if (assignment.createdBy.toString() !== req.user.id.toString()) {
+      return res
+        .status(403)
+        .json({ message: "You are not authorized to review this submission" });
+    }
+
+    submission.reviewed = reviewed;
+    await submission.save();
+
+    res.json(submission);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error" });

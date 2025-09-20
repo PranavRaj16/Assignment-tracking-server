@@ -1,19 +1,17 @@
 import express from "express";
 import Assignment from "../models/assignment.js";
+import Submission from "../models/submission.js";
 import auth from "../middleware/auth.js";
 
 const router = express.Router();
 
-// GET /api/assignments - List assignments (filtered by role)
 router.get("/", auth, async (req, res) => {
   try {
     let filter = {};
 
     if (req.user.role === "student") {
-      // Students see only published assignments
       filter.status = "Published";
     } else if (req.user.role === "teacher") {
-      // Teachers see their own assignments
       filter.createdBy = req.user.id;
     }
 
@@ -28,7 +26,6 @@ router.get("/", auth, async (req, res) => {
   }
 });
 
-// POST /api/assignments - Create assignment (Teacher only)
 router.post("/", auth, async (req, res) => {
   try {
     if (req.user.role !== "teacher") {
@@ -49,7 +46,6 @@ router.post("/", auth, async (req, res) => {
   }
 });
 
-// PUT /api/assignments/:id/status - Update status (Teacher only)
 router.put("/:id/status", auth, async (req, res) => {
   try {
     if (req.user.role !== "teacher") {
@@ -73,7 +69,6 @@ router.put("/:id/status", auth, async (req, res) => {
   }
 });
 
-// GET /api/assignments/:id - Get single assignment
 router.get("/:id", auth, async (req, res) => {
   try {
     let filter = { _id: req.params.id };
@@ -94,6 +89,88 @@ router.get("/:id", auth, async (req, res) => {
     }
 
     res.json(assignment);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+router.put("/:id", auth, async (req, res) => {
+  try {
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    const { title, description, dueDate, status } = req.body;
+
+    const assignment = await Assignment.findOneAndUpdate(
+      { _id: req.params.id, createdBy: req.user.id },
+      { title, description, dueDate, status },
+      { new: true, runValidators: true }
+    ).populate("createdBy", "name");
+
+    if (!assignment) {
+      return res.status(404).json({ message: "Assignment not found" });
+    }
+
+    res.json(assignment);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+router.delete("/:id", auth, async (req, res) => {
+  try {
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    const assignment = await Assignment.findOneAndDelete({
+      _id: req.params.id,
+      createdBy: req.user.id,
+    });
+
+    if (!assignment) {
+      return res.status(404).json({ message: "Assignment not found" });
+    }
+
+    res.json({ message: "Assignment deleted successfully" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+router.get("/:id/submissions", auth, async (req, res) => {
+  try {
+    if (req.user.role !== "teacher") {
+      return res.status(403).json({ message: "Access denied" });
+    }
+
+    const assignment = await Assignment.findOne({
+      _id: req.params.id,
+      createdBy: req.user.id,
+    });
+
+    if (!assignment) {
+      return res.status(404).json({ message: "Assignment not found" });
+    }
+
+    const submissions = await Submission.find({ assignmentId: req.params.id })
+      .populate("studentId", "name")
+      .select("answer reviewed studentId id createdAt")
+      .sort({ createdAt: -1 });
+
+    const formattedSubmissions = submissions.map((submission) => ({
+      _id: submission.id,
+      studentName: submission.studentId.name,
+      answer: submission.answer,
+      reviewed: submission.reviewed,
+      submittedAt: submission.createdAt,
+    }));
+
+    res.json(formattedSubmissions);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error" });

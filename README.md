@@ -1,4 +1,4 @@
-# Backend - Internship Management System
+# Backend - Assignment Management System
 
 ## 📋 Overview
 
